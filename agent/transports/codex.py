@@ -299,9 +299,20 @@ class ResponsesApiTransport(ProviderTransport):
         if "gpt-5.6" in (model or "").lower():
             # Ultra is the Codex product tier; the Responses API wire value is max.
             _effort_clamp["ultra"] = "max"
+        xai_catalog_efforts = None
         if params.get("is_xai_responses", False):
-            # xAI Responses tops out at high; keep generic stronger values usable.
-            _effort_clamp.update({"xhigh": "high", "max": "high", "ultra": "high"})
+            from agent.model_metadata import grok_catalog_reasoning_efforts
+            from agent.models_dev import clamp_reasoning_effort
+
+            xai_catalog_efforts = grok_catalog_reasoning_efforts(model)
+            if xai_catalog_efforts:
+                clamped = clamp_reasoning_effort(reasoning_effort, xai_catalog_efforts)
+                if clamped:
+                    reasoning_effort = clamped
+            else:
+                # Unknown / no dial in catalog: keep generic stronger values
+                # usable without 400ing models that top out at high.
+                _effort_clamp.update({"xhigh": "high", "max": "high", "ultra": "high"})
         if (params.get("provider") or "").strip().lower() == "actual":
             # Actual Computer relays to SGLang/vLLM backends that accept only
             # none/low/medium/high/max for reasoning effort — a forwarded
@@ -416,7 +427,13 @@ class ResponsesApiTransport(ProviderTransport):
             # the target model is on the allowlist; otherwise send no
             # `reasoning` key at all and let the model reason on its own.
             if grok_supports_reasoning_effort(model):
-                kwargs["reasoning"] = {"effort": reasoning_effort}
+                send_effort = reasoning_effort
+                if xai_catalog_efforts:
+                    from agent.models_dev import clamp_reasoning_effort as _clamp
+
+                    send_effort = _clamp(reasoning_effort, xai_catalog_efforts)
+                if send_effort:
+                    kwargs["reasoning"] = {"effort": send_effort}
         elif reasoning_enabled:
             if is_github_responses:
                 github_reasoning = params.get("github_reasoning_extra")

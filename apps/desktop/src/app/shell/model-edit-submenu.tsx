@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
 import { useI18n } from '@/i18n'
-import { isThinkingEnabled, REASONING_EFFORTS, resolveReasoningEffort } from '@/lib/reasoning-effort'
+import { isReasoningEffort, isThinkingEnabled, REASONING_EFFORTS, resolveReasoningEffort } from '@/lib/reasoning-effort'
 
 // Hermes' real reasoning levels live in lib/reasoning-effort; `none` is owned
 // by the Thinking toggle, not the radio.
@@ -82,6 +82,10 @@ interface ModelEditSubmenuProps {
   provider: string
   /** Whether this model supports reasoning effort. */
   reasoning: boolean
+  /** Catalog-declared effort ids. Absent = full Hermes scale. Empty = no dial. */
+  reasoningEfforts?: readonly string[]
+  /** False hides the thinking toggle (model cannot turn thinking off). */
+  thinkingOff?: boolean
 }
 
 export function ModelEditSubmenu(props: ModelEditSubmenuProps) {
@@ -104,13 +108,17 @@ function ModelEditSubmenuBody({
   isActive,
   onSelectModel,
   onSetOptions,
-  reasoning
+  reasoning,
+  reasoningEfforts,
+  thinkingOff = true
 }: ModelEditSubmenuProps) {
   const { t } = useI18n()
   const copy = t.shell.modelOptions
 
-  const effortValue = resolveReasoningEffort(effort, defaultEffort)
-  const thinkingOn = isThinkingEnabled(effort, defaultEffort)
+  const scale = reasoningEfforts?.length ? reasoningEfforts.filter(isReasoningEffort) : REASONING_EFFORTS
+  const effortValue = resolveReasoningEffort(effort, defaultEffort, scale)
+  const thinkingOn = thinkingOff ? isThinkingEnabled(effort, defaultEffort) : true
+  const showEffortScale = reasoning && scale.length > 0
 
   const setFast = (enabled: boolean) => {
     if (fastControl.kind === 'variant') {
@@ -139,7 +147,7 @@ function ModelEditSubmenuBody({
   ) : (
     <>
       <DropdownMenuLabel className={dropdownMenuSectionLabel}>{copy.options}</DropdownMenuLabel>
-      {reasoning ? (
+      {reasoning && thinkingOff ? (
         <DropdownMenuItem className={dropdownMenuRow} onSelect={event => event.preventDefault()}>
           {copy.thinking}
           <Switch
@@ -156,19 +164,19 @@ function ModelEditSubmenuBody({
           <Switch checked={fastOn} className="ml-auto" onCheckedChange={setFast} size="xs" />
         </DropdownMenuItem>
       ) : null}
-      {reasoning ? (
+      {showEffortScale ? (
         <>
           <DropdownMenuSeparator className="mx-0" />
           <DropdownMenuLabel className={dropdownMenuSectionLabel}>{copy.effort}</DropdownMenuLabel>
           <DropdownMenuRadioGroup onValueChange={value => onSetOptions({ effort: value })} value={effortValue}>
-            {REASONING_EFFORTS.map(value => (
+            {scale.map(value => (
               <DropdownMenuRadioItem
                 className={dropdownMenuRow}
                 key={value}
                 onSelect={event => event.preventDefault()}
                 value={value}
               >
-                {copy[value]}
+                {copy[value as keyof typeof copy] ?? value}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

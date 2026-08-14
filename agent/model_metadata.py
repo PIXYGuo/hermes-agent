@@ -559,13 +559,9 @@ DEFAULT_CONTEXT_LENGTHS = {
 }
 
 # xAI Grok models that ACCEPT the `reasoning.effort` parameter on
-# api.x.ai. Verified live against /v1/responses 2026-05-10:
-#
-#   ACCEPTS effort:  grok-3-mini, grok-3-mini-fast, grok-4.20-multi-agent-0309,
-#                    grok-4.3
-#   REJECTS effort:  grok-3, grok-4, grok-4-0709, grok-4-fast-(non-)reasoning,
-#                    grok-4-1-fast-(non-)reasoning, grok-4.20-0309-(non-)reasoning,
-#                    grok-code-fast-1
+# api.x.ai. Used only when models.dev has no ``reasoning_options`` for
+# the model. Prefer the catalog (see get_model_capabilities) — it is
+# refreshed automatically and already lists per-model values.
 #
 # REJECTS-side models still reason natively — they just don't expose an
 # effort dial — so callers should send no `reasoning` key at all rather
@@ -575,26 +571,42 @@ _GROK_EFFORT_CAPABLE_PREFIXES = (
     "grok-3-mini",
     "grok-4.20-multi-agent",
     "grok-4.3",
-    # grok-4.5: verified live against /v1/responses 2026-07-08 — accepts
-    # effort low/medium/high (default: high when omitted) but REJECTS
-    # "none" ("This model does not support `reasoning_effort` value `none`"),
-    # unlike grok-4.3. models.dev agrees: effort values [low, medium, high].
     "grok-4.5",
+    "grok-4.6",
 )
+
+
+def grok_catalog_reasoning_efforts(model: str) -> Optional[Tuple[str, ...]]:
+    """Return models.dev effort ids for a Grok model, or None if unknown."""
+    try:
+        from agent.models_dev import get_model_capabilities
+    except Exception:
+        return None
+    name = (model or "").strip()
+    if not name:
+        return None
+    for provider in ("xai-oauth", "xai"):
+        try:
+            meta = get_model_capabilities(provider, name)
+        except Exception:
+            meta = None
+        if meta is not None:
+            return meta.reasoning_efforts
+    return None
 
 
 def grok_supports_reasoning_effort(model: str) -> bool:
     """Return True when an xAI Grok model accepts ``reasoning.effort``.
 
-    Allowlist by substring (matches both bare ``grok-3-mini`` and
-    aggregator-prefixed ``x-ai/grok-3-mini``). Conservative by design:
-    if a future Grok model isn't listed, we send no effort dial rather
-    than 400.
+    Catalog ``reasoning_options`` wins. If the catalog is silent, fall back
+    to the conservative prefix allowlist so a stale cache does not 400.
     """
+    catalog = grok_catalog_reasoning_efforts(model)
+    if catalog is not None:
+        return bool(catalog)
     name = (model or "").strip().lower()
     if not name:
         return False
-    # Strip common aggregator prefixes (x-ai/, openrouter/x-ai/, xai/, ...)
     for sep in ("/",):
         if sep in name:
             name = name.rsplit(sep, 1)[-1]

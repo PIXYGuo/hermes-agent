@@ -49,5 +49,7 @@ describe('reasoning-effort', () => {
     // Off selects nothing on the scale.
     expect(resolveReasoningEffort('none')).toBe('')
     expect(resolveReasoningEffort('bogus')).toBe(DEFAULT_REASONING_EFFORT)
+    expect(resolveReasoningEffort('ultra', 'medium', ['low', 'medium', 'high', 'xhigh'])).toBe('xhigh')
+    expect(resolveReasoningEffort('minimal', 'medium', ['low', 'medium', 'high'])).toBe('low')
   })
 })

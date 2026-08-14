@@ -31,6 +31,8 @@ function renderSubmenu(opts: {
   onSelectModel?: (model: string) => void
   onSetOptions: (patch: { effort?: string; fast?: boolean }) => void
   reasoning: boolean
+  reasoningEfforts?: readonly string[]
+  thinkingOff?: boolean
 }) {
   return render(
     <DropdownMenu open>
@@ -47,6 +49,8 @@ function renderSubmenu(opts: {
             onSetOptions={opts.onSetOptions}
             provider="p1"
             reasoning={opts.reasoning}
+            reasoningEfforts={opts.reasoningEfforts}
+            thinkingOff={opts.thinkingOff}
           />
         </DropdownMenuSub>
       </DropdownMenuContent>
@@ -127,5 +131,20 @@ describe('ModelEditSubmenu reports edits without performing them', () => {
     fireEvent.click(screen.getByRole('switch'))
 
     expect(onSelectModel).toHaveBeenCalledWith('m1-fast')
+  })
+
+  it('catalog efforts: only lists the declared levels and hides thinking-off', () => {
+    renderSubmenu({
+      fastControl: { kind: 'none' },
+      onSetOptions: vi.fn(),
+      reasoning: true,
+      reasoningEfforts: ['low', 'medium', 'high', 'xhigh'],
+      thinkingOff: false
+    })
+
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.getByText('Low')).toBeTruthy()
+    expect(screen.queryByText('Max')).toBeNull()
+    expect(screen.queryByText('Ultra')).toBeNull()
   })
 })

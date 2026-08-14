@@ -28,7 +28,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from utils import atomic_json_write
 
@@ -567,6 +567,21 @@ def _extract_context(entry: Dict[str, Any]) -> Optional[int]:
 # ---------------------------------------------------------------------------
 
 
+# Hermes' ordered reasoning scale. ``none`` is the thinking-off toggle, not a
+# radio level. models.dev ``reasoning_options`` values are filtered to this set.
+HERMES_REASONING_EFFORTS: Tuple[str, ...] = (
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max",
+    "ultra",
+)
+_HERMES_REASONING_INDEX = {name: i for i, name in enumerate(HERMES_REASONING_EFFORTS)}
+_THINKING_OFF_VALUES = frozenset({"none", "off", "false", "disabled"})
+
+
 @dataclass
 class ModelCapabilities:
     """Structured capability metadata for a model from models.dev."""
@@ -577,6 +592,73 @@ class ModelCapabilities:
     context_window: int = 200000
     max_output_tokens: int = 8192
     model_family: str = ""
+    # Known effort dial from models.dev ``reasoning_options``. None = catalog
+    # did not declare a list (caller may fall back). Empty = declared, no dial.
+    reasoning_efforts: Optional[Tuple[str, ...]] = None
+    # True when the catalog offers an off/toggle (``none`` or type=toggle).
+    thinking_off: bool = False
+
+
+def parse_reasoning_options(entry: Optional[Dict[str, Any]]) -> Tuple[Optional[Tuple[str, ...]], bool]:
+    """Extract Hermes effort ids + thinking-off from a models.dev model entry.
+
+    Returns ``(None, False)`` when the entry has no ``reasoning_options`` key
+    (unknown / not declared). Returns ``((), toggle)`` when the catalog
+    declared options but no effort dial — the model reasons natively with
+    no slider.
+    """
+    if not isinstance(entry, dict) or "reasoning_options" not in entry:
+        return None, False
+    raw = entry.get("reasoning_options")
+    if not isinstance(raw, list):
+        return None, False
+    found: list[str] = []
+    thinking_off = False
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        kind = str(item.get("type") or "").strip().lower()
+        if kind == "toggle":
+            thinking_off = True
+            continue
+        if kind != "effort":
+            continue
+        values = item.get("values")
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            name = str(value or "").strip().lower()
+            if name in _THINKING_OFF_VALUES:
+                thinking_off = True
+            elif name in _HERMES_REASONING_INDEX:
+                found.append(name)
+    ordered = tuple(
+        name for name in HERMES_REASONING_EFFORTS if name in set(found)
+    )
+    return ordered, thinking_off
+
+
+def clamp_reasoning_effort(effort: str, allowed: Sequence[str]) -> Optional[str]:
+    """Map a Hermes effort onto the nearest catalog-supported level.
+
+    Empty ``allowed`` means the model has no dial — return None so callers
+    omit the wire parameter instead of sending a 400.
+    """
+    if not allowed:
+        return None
+    name = (effort or "").strip().lower()
+    if name in allowed:
+        return name
+    if name not in _HERMES_REASONING_INDEX:
+        return allowed[len(allowed) // 2]
+    target = _HERMES_REASONING_INDEX[name]
+    return min(
+        allowed,
+        key=lambda candidate: (
+            abs(_HERMES_REASONING_INDEX.get(candidate, 99) - target),
+            _HERMES_REASONING_INDEX.get(candidate, 99),
+        ),
+    )
 
 
 def _get_provider_models(provider: str) -> Optional[Dict[str, Any]]:
@@ -624,6 +706,7 @@ def get_model_capabilities(provider: str, model: str) -> Optional[ModelCapabilit
 
     Extracts from model entry fields:
       - reasoning  (bool)  → supports_reasoning
+      - reasoning_options → reasoning_efforts / thinking_off
       - tool_call  (bool)  → supports_tools
       - attachment (bool)  → supports_vision
       - limit.context (int) → context_window
@@ -653,6 +736,7 @@ def get_model_capabilities(provider: str, model: str) -> Optional[ModelCapabilit
     else:
         supports_vision = bool(entry.get("attachment", False))
     supports_reasoning = bool(entry.get("reasoning", False))
+    reasoning_efforts, thinking_off = parse_reasoning_options(entry)
 
     # Extract limits
     limit = entry.get("limit", {})
@@ -674,6 +758,8 @@ def get_model_capabilities(provider: str, model: str) -> Optional[ModelCapabilit
         context_window=context_window,
         max_output_tokens=max_output_tokens,
         model_family=model_family,
+        reasoning_efforts=reasoning_efforts,
+        thinking_off=thinking_off,
     )
 
 

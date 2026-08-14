@@ -402,13 +402,13 @@ def format_aux_picker_entries(
 
 
 def _apply_capabilities(rows: list[dict]) -> None:
-    """Attach a ``{model: {fast, reasoning}}`` map to each provider row.
+    """Attach a ``{model: {fast, reasoning, ...}}`` map to each provider row.
 
-    `fast` mirrors ``model_supports_fast_mode`` (the same gate the runtime
-    enforces). `reasoning` comes from the models.dev catalog when known and
-    defaults to True otherwise — the effort dial is broadly accepted and a
-    no-op on models that ignore it, whereas hiding it from a capable-but-
-    uncatalogued model is the worse failure.
+    `fast` mirrors ``model_supports_fast_mode``. `reasoning` and the effort
+    dial come from models.dev ``reasoning`` / ``reasoning_options`` when the
+    model is catalogued. Unknown models keep the previous default (reasoning
+    on, no declared dial) so a capable-but-uncatalogued model still shows
+    the control rather than hiding it.
     """
     from hermes_cli.models import model_supports_fast_mode
 
@@ -419,22 +419,31 @@ def _apply_capabilities(rows: list[dict]) -> None:
 
     for row in rows:
         slug = row.get("slug") or ""
-        caps: dict[str, dict[str, bool]] = {}
+        caps: dict[str, dict[str, object]] = {}
 
         for model in row.get("models") or []:
             reasoning = True
+            reasoning_efforts: list[str] | None = None
+            thinking_off = True
             if get_model_capabilities is not None and slug:
                 try:
                     meta = get_model_capabilities(slug, model)
                     if meta is not None:
                         reasoning = bool(meta.supports_reasoning)
+                        if meta.reasoning_efforts is not None:
+                            reasoning_efforts = list(meta.reasoning_efforts)
+                        thinking_off = bool(meta.thinking_off)
                 except Exception:
                     reasoning = True
 
-            caps[model] = {
+            cap: dict[str, object] = {
                 "fast": bool(model_supports_fast_mode(model)),
                 "reasoning": reasoning,
+                "thinking_off": thinking_off,
             }
+            if reasoning_efforts is not None:
+                cap["reasoning_efforts"] = reasoning_efforts
+            caps[model] = cap
 
         row["capabilities"] = caps
 

@@ -43,12 +43,46 @@ export const isThinkingEnabled = (effort: string, fallback: string = DEFAULT_REA
 
 /** The level a scale control should show. Empty inherits `fallback`; `none`
  *  (thinking off) selects nothing; anything unrecognized clamps to the default. */
-export function resolveReasoningEffort(effort: string, fallback: string = DEFAULT_REASONING_EFFORT): string {
+export function resolveReasoningEffort(
+  effort: string,
+  fallback: string = DEFAULT_REASONING_EFFORT,
+  allowed?: readonly string[]
+): string {
   const value = normalize(effort || fallback)
 
   if (value === 'none') {
     return ''
   }
 
-  return isReasoningEffort(value) ? value : DEFAULT_REASONING_EFFORT
+  const scale = allowed?.length ? allowed.filter(isReasoningEffort) : REASONING_EFFORTS
+
+  if (scale.includes(value as ReasoningEffort)) {
+    return value
+  }
+
+  if (!scale.length) {
+    return isReasoningEffort(value) ? value : DEFAULT_REASONING_EFFORT
+  }
+
+  // Unknown token keeps the old default. Known-but-unsupported levels
+  // snap to the nearest catalog-supported step.
+  if (!isReasoningEffort(value)) {
+    const inherit = normalize(fallback)
+
+    if (scale.includes(inherit as ReasoningEffort)) {
+      return inherit
+    }
+
+    return scale.includes(DEFAULT_REASONING_EFFORT) ? DEFAULT_REASONING_EFFORT : (scale[Math.floor(scale.length / 2)] ?? DEFAULT_REASONING_EFFORT)
+  }
+
+  const order = new Map(REASONING_EFFORTS.map((name, index) => [name, index]))
+  const target = order.get(value as ReasoningEffort) ?? 0
+
+  return scale.reduce((best, candidate) => {
+    const bestDelta = Math.abs((order.get(best as ReasoningEffort) ?? 99) - target)
+    const nextDelta = Math.abs((order.get(candidate as ReasoningEffort) ?? 99) - target)
+
+    return nextDelta < bestDelta ? candidate : best
+  })
 }

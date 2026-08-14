@@ -423,6 +423,11 @@ export interface ModelOptionProvider {
 export interface ModelCapabilities {
   fast: boolean
   reasoning: boolean
+  /** Catalog-declared effort ids (minimal…ultra). Absent = unknown, UI
+   *  falls back to the full Hermes scale. Empty = no dial. */
+  reasoning_efforts?: string[]
+  /** False when the catalog has no off/toggle (Grok 4.6 cannot disable thinking). */
+  thinking_off?: boolean
 }
 
 export interface ModelOptionsResponse {
